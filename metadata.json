@@ -1,0 +1,6 @@
+{
+  "name": "경산잇다",
+  "description": "경산 지역 스터디·프로젝트·취미 모임을 만들고, 모임원 위치 지도와 시간·장소 투표, 실시간 채팅으로 일정을 정하는 웹앱",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

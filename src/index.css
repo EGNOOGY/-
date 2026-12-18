@@ -1,0 +1,242 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600;
+  }
+
+  button:not(:disabled),
+  a[href] {
+    cursor: pointer;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Native progress element styling (avoids inline width styles) */
+.gs-progress {
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  width: 100%;
+  height: 0.375rem;
+  border: 0;
+  border-radius: 9999px;
+  overflow: hidden;
+  background-color: #e2e8f0;
+}
+
+.gs-progress::-webkit-progress-bar {
+  background-color: #e2e8f0;
+  border-radius: 9999px;
+}
+
+.gs-progress::-webkit-progress-value {
+  background-color: #2563eb;
+  border-radius: 9999px;
+  transition: width 200ms ease;
+}
+
+.gs-progress::-moz-progress-bar {
+  background-color: #2563eb;
+  border-radius: 9999px;
+}
+
+.gs-progress-muted::-webkit-progress-value {
+  background-color: #64748b;
+}
+
+.gs-progress-muted::-moz-progress-bar {
+  background-color: #64748b;
+}
+
+.gs-progress-poll {
+  height: 0.5rem;
+  background-color: #f1f5f9;
+}
+
+.gs-progress-poll::-webkit-progress-bar {
+  background-color: #f1f5f9;
+}
+
+.gs-progress-poll-win::-webkit-progress-value {
+  background-color: #1d4ed8;
+}
+
+.gs-progress-poll-win::-moz-progress-bar {
+  background-color: #1d4ed8;
+}
+
+/* Leaflet map container and custom markers */
+.leaflet-container {
+  font-family: var(--font-sans);
+  background-color: #f1f5f9;
+  z-index: 0;
+}
+
+.leaflet-pane,
+.leaflet-top,
+.leaflet-bottom {
+  z-index: 10;
+}
+
+.leaflet-control-attribution {
+  font-size: 10px;
+  background: rgba(255, 255, 255, 0.85) !important;
+  color: #475569;
+  padding: 1px 5px;
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 0.75rem;
+  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.16);
+  border: 1px solid #e2e8f0;
+}
+
+.leaflet-popup-content {
+  margin: 10px 12px;
+  font-family: var(--font-sans);
+  line-height: 1.45;
+}
+
+.gs-pin-wrap {
+  background: transparent;
+  border: 0;
+}
+
+.gs-pin {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  border-radius: 9999px;
+  border: 2px solid #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.25);
+  transform: translate(-50%, -100%);
+  padding: 5px 9px;
+}
+
+.gs-pin::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  transform: translateX(-50%);
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 6px solid currentColor;
+}
+
+.gs-pin-host {
+  background-color: #1d4ed8;
+  color: #ffffff;
+}
+.gs-pin-host::after {
+  border-top-color: #1d4ed8;
+}
+
+.gs-pin-member {
+  background-color: #0f172a;
+  color: #ffffff;
+}
+.gs-pin-member::after {
+  border-top-color: #0f172a;
+}
+
+.gs-pin-me {
+  background-color: #2563eb;
+  color: #ffffff;
+}
+.gs-pin-me::after {
+  border-top-color: #2563eb;
+}
+
+.gs-pin-midpoint {
+  background-color: #059669;
+  color: #ffffff;
+}
+.gs-pin-midpoint::after {
+  border-top-color: #059669;
+}
+
+.gs-pin-candidate {
+  background-color: #d97706;
+  color: #ffffff;
+}
+.gs-pin-candidate::after {
+  border-top-color: #d97706;
+}
+
+.gs-pin-confirmed {
+  background-color: #dc2626;
+  color: #ffffff;
+}
+.gs-pin-confirmed::after {
+  border-top-color: #dc2626;
+}
+
+.gs-pin-selected {
+  background-color: #2563eb;
+  color: #ffffff;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.gs-pin-selected::after {
+  border-top-color: #2563eb;
+}
+
+.gs-map-popup-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.gs-map-popup-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #475569;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

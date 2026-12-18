@@ -1,0 +1,766 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // Global Helper Primitives
+    // -----------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHexId(id) {
+      return id is string && id.size() == 64 && id.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidRoleKey(key) {
+      return key is string && key.size() >= 3 && key.size() <= 4 && key.matches('^r_[0-9]{1,2}$');
+    }
+
+    function isValidCoord(lat, lng) {
+      return lat is number
+        && lng is number
+        && lat >= -90
+        && lat <= 90
+        && lng >= -180
+        && lng <= 180;
+    }
+
+    function isValidEmailString(val) {
+      return val is string
+        && val.size() >= 5
+        && val.size() <= 120
+        && val == val.lower()
+        && val.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function adminEmailKey() {
+      return hashing.sha256(request.auth.token.email.lower().toUtf8()).toHexString().lower();
+    }
+
+    function isPrimaryAdmin() {
+      return isVerifiedUser() && request.auth.token.email.lower() == 'egnoogy57@gmail.com';
+    }
+
+    function isAdmin() {
+      return isPrimaryAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admin_invites/$(adminEmailKey())));
+    }
+
+    function isGroupMember(groupId) {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid));
+    }
+
+    function isGroupHost(groupId) {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/groups/$(groupId))
+        && get(/databases/$(database)/documents/groups/$(groupId)).data.hostUid == request.auth.uid;
+    }
+
+    // -----------------------------------------------------------------------
+    // Validation Blueprints
+    // -----------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'nickname',
+          'bio',
+          'interests',
+          'region',
+          'locationLabel',
+          'lat',
+          'lng',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'nickname',
+          'bio',
+          'interests',
+          'region',
+          'locationLabel',
+          'lat',
+          'lng',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.nickname is string && data.nickname.size() >= 2 && data.nickname.size() <= 20
+        && data.bio is string && data.bio.size() >= 0 && data.bio.size() <= 120
+        && data.interests is list && data.interests.size() >= 0 && data.interests.size() <= 10
+        && (data.interests.size() == 0 || (data.interests[0] is string && data.interests[0].size() >= 1 && data.interests[0].size() <= 30))
+        && data.region is string && data.region.size() >= 1 && data.region.size() <= 30
+        && data.locationLabel is string && data.locationLabel.size() >= 1 && data.locationLabel.size() <= 50
+        && isValidCoord(data.lat, data.lng)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'createdAt', 'updatedAt'])
+        && isValidEmailString(data.email)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoleEntry(entry) {
+      return entry is map
+        && entry.keys().hasAll(['roleName', 'capacity', 'filled', 'sortOrder'])
+        && entry.keys().hasOnly(['roleName', 'capacity', 'filled', 'sortOrder'])
+        && entry.roleName is string && entry.roleName.size() >= 1 && entry.roleName.size() <= 40
+        && entry.capacity is int && entry.capacity >= 1 && entry.capacity <= 20
+        && entry.filled is int && entry.filled >= 0 && entry.filled <= entry.capacity
+        && entry.sortOrder is int && entry.sortOrder >= 0 && entry.sortOrder <= 19;
+    }
+
+    function isValidGroup(data) {
+      return data.keys().hasAll([
+          'category',
+          'topic',
+          'groupName',
+          'region',
+          'maxMembers',
+          'currentMembers',
+          'activityContent',
+          'additionalNotes',
+          'hostUid',
+          'hostNickname',
+          'status',
+          'visibility',
+          'roleMap',
+          'memberUids',
+          'lastActorUid',
+          'lastActorRoleId',
+          'confirmedTime',
+          'confirmedPlace',
+          'hasConfirmedLocation',
+          'confirmedLat',
+          'confirmedLng',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'category',
+          'topic',
+          'groupName',
+          'region',
+          'maxMembers',
+          'currentMembers',
+          'activityContent',
+          'additionalNotes',
+          'hostUid',
+          'hostNickname',
+          'status',
+          'visibility',
+          'roleMap',
+          'memberUids',
+          'lastActorUid',
+          'lastActorRoleId',
+          'confirmedTime',
+          'confirmedPlace',
+          'hasConfirmedLocation',
+          'confirmedLat',
+          'confirmedLng',
+          'createdAt'
+        ])
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 20
+        && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 80
+        && data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 80
+        && data.region is string && data.region.size() >= 1 && data.region.size() <= 30
+        && data.maxMembers is int && data.maxMembers >= 2 && data.maxMembers <= 20
+        && data.currentMembers is int && data.currentMembers >= 1 && data.currentMembers <= data.maxMembers
+        && data.activityContent is string && data.activityContent.size() >= 1 && data.activityContent.size() <= 1000
+        && data.additionalNotes is string && data.additionalNotes.size() >= 0 && data.additionalNotes.size() <= 1000
+        && isValidId(data.hostUid)
+        && data.hostNickname is string && data.hostNickname.size() >= 2 && data.hostNickname.size() <= 20
+        && (data.status == 'open' || data.status == 'closed')
+        && data.visibility == 'public'
+        && data.roleMap is map && data.roleMap.size() >= 1 && data.roleMap.size() <= 20
+        && data.roleMap.keys().hasAny(['r_0'])
+        && isValidRoleEntry(data.roleMap['r_0'])
+        && data.memberUids is list
+        && data.memberUids.size() >= 1
+        && data.memberUids.size() <= 20
+        && data.memberUids.size() == data.currentMembers
+        && data.hostUid in data.memberUids
+        && isValidId(data.lastActorUid)
+        && isValidRoleKey(data.lastActorRoleId)
+        && data.confirmedTime is string && data.confirmedTime.size() >= 0 && data.confirmedTime.size() <= 100
+        && data.confirmedPlace is string && data.confirmedPlace.size() >= 0 && data.confirmedPlace.size() <= 100
+        && data.hasConfirmedLocation is bool
+        && isValidCoord(data.confirmedLat, data.confirmedLng)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidGroupCreate(groupId, data) {
+      let uid = request.auth.uid;
+      let roleId = data.lastActorRoleId;
+      return isVerifiedUser()
+        && data.hostUid == uid
+        && data.currentMembers == 1
+        && data.status == 'open'
+        && data.memberUids.size() == 1
+        && data.memberUids[0] == uid
+        && data.lastActorUid == uid
+        && roleId in data.roleMap
+        && isValidRoleEntry(data.roleMap[roleId])
+        && data.roleMap[roleId].filled == 1
+        && (roleId == 'r_0' || data.roleMap['r_0'].filled == 0)
+        && data.confirmedTime == ''
+        && data.confirmedPlace == ''
+        && data.hasConfirmedLocation == false
+        && data.createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(uid))
+        && getAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(uid)).data.isHost == true;
+    }
+
+    function isValidMemberJoinUpdate(groupId) {
+      let uid = request.auth.uid;
+      let next = incoming();
+      let prev = existing();
+      let roleId = next.lastActorRoleId;
+      return isVerifiedUser()
+        && prev.status == 'open'
+        && !(uid in prev.memberUids)
+        && next.diff(prev).affectedKeys().hasOnly([
+          'currentMembers',
+          'status',
+          'roleMap',
+          'memberUids',
+          'lastActorUid',
+          'lastActorRoleId'
+        ])
+        && next.currentMembers == prev.currentMembers + 1
+        && next.currentMembers <= prev.maxMembers
+        && next.status == (next.currentMembers == prev.maxMembers ? 'closed' : 'open')
+        && (uid in next.memberUids)
+        && next.memberUids.size() == prev.memberUids.size() + 1
+        && next.memberUids.hasAll(prev.memberUids)
+        && next.lastActorUid == uid
+        && roleId in prev.roleMap
+        && roleId in next.roleMap
+        && next.roleMap.diff(prev.roleMap).affectedKeys().hasOnly([roleId])
+        && isValidRoleEntry(next.roleMap[roleId])
+        && next.roleMap[roleId].roleName == prev.roleMap[roleId].roleName
+        && next.roleMap[roleId].capacity == prev.roleMap[roleId].capacity
+        && next.roleMap[roleId].sortOrder == prev.roleMap[roleId].sortOrder
+        && next.roleMap[roleId].filled == prev.roleMap[roleId].filled + 1
+        && next.roleMap[roleId].filled <= prev.roleMap[roleId].capacity
+        && !exists(/databases/$(database)/documents/groups/$(groupId)/members/$(uid))
+        && existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(uid));
+    }
+
+    function isValidMemberLeaveUpdate(groupId) {
+      let uid = request.auth.uid;
+      let next = incoming();
+      let prev = existing();
+      let roleId = next.lastActorRoleId;
+      return isVerifiedUser()
+        && uid != prev.hostUid
+        && (uid in prev.memberUids)
+        && next.diff(prev).affectedKeys().hasOnly([
+          'currentMembers',
+          'status',
+          'roleMap',
+          'memberUids',
+          'lastActorUid',
+          'lastActorRoleId'
+        ])
+        && next.currentMembers == prev.currentMembers - 1
+        && next.currentMembers >= 1
+        && next.status == (prev.currentMembers == prev.maxMembers ? 'open' : prev.status)
+        && !(uid in next.memberUids)
+        && next.memberUids.size() == prev.memberUids.size() - 1
+        && prev.memberUids.hasAll(next.memberUids)
+        && next.lastActorUid == uid
+        && roleId in prev.roleMap
+        && roleId in next.roleMap
+        && next.roleMap.diff(prev.roleMap).affectedKeys().hasOnly([roleId])
+        && isValidRoleEntry(next.roleMap[roleId])
+        && next.roleMap[roleId].roleName == prev.roleMap[roleId].roleName
+        && next.roleMap[roleId].capacity == prev.roleMap[roleId].capacity
+        && next.roleMap[roleId].sortOrder == prev.roleMap[roleId].sortOrder
+        && next.roleMap[roleId].filled == prev.roleMap[roleId].filled - 1
+        && next.roleMap[roleId].filled >= 0
+        && exists(/databases/$(database)/documents/groups/$(groupId)/members/$(uid))
+        && get(/databases/$(database)/documents/groups/$(groupId)/members/$(uid)).data.roleId == roleId
+        && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(uid));
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll([
+          'uid',
+          'nickname',
+          'roleId',
+          'roleName',
+          'region',
+          'locationLabel',
+          'lat',
+          'lng',
+          'isHost',
+          'joinedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'nickname',
+          'roleId',
+          'roleName',
+          'region',
+          'locationLabel',
+          'lat',
+          'lng',
+          'isHost',
+          'joinedAt'
+        ])
+        && isValidId(data.uid)
+        && data.nickname is string && data.nickname.size() >= 2 && data.nickname.size() <= 20
+        && isValidRoleKey(data.roleId)
+        && data.roleName is string && data.roleName.size() >= 1 && data.roleName.size() <= 40
+        && data.region is string && data.region.size() >= 1 && data.region.size() <= 30
+        && data.locationLabel is string && data.locationLabel.size() >= 1 && data.locationLabel.size() <= 50
+        && isValidCoord(data.lat, data.lng)
+        && data.isHost is bool
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidPollOption(opt) {
+      return opt is map
+        && opt.keys().hasAll(['id', 'label', 'hasLocation', 'lat', 'lng'])
+        && opt.keys().hasOnly(['id', 'label', 'hasLocation', 'lat', 'lng'])
+        && opt.id is string && opt.id.size() >= 1 && opt.id.size() <= 20 && opt.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && opt.label is string && opt.label.size() >= 1 && opt.label.size() <= 80
+        && opt.hasLocation is bool
+        && isValidCoord(opt.lat, opt.lng);
+    }
+
+    function isValidPoll(data) {
+      return data.keys().hasAll([
+          'kind',
+          'title',
+          'multipleChoice',
+          'isClosed',
+          'createdByUid',
+          'createdByNickname',
+          'options',
+          'votes',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'kind',
+          'title',
+          'multipleChoice',
+          'isClosed',
+          'createdByUid',
+          'createdByNickname',
+          'options',
+          'votes',
+          'createdAt'
+        ])
+        && (data.kind == 'time' || data.kind == 'place')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.multipleChoice is bool
+        && data.isClosed is bool
+        && isValidId(data.createdByUid)
+        && data.createdByNickname is string && data.createdByNickname.size() >= 2 && data.createdByNickname.size() <= 20
+        && data.options is list && data.options.size() >= 2 && data.options.size() <= 8
+        && isValidPollOption(data.options[0])
+        && isValidPollOption(data.options[1])
+        && (data.options.size() <= 2 || isValidPollOption(data.options[2]))
+        && (data.options.size() <= 3 || isValidPollOption(data.options[3]))
+        && (data.options.size() <= 4 || isValidPollOption(data.options[4]))
+        && (data.options.size() <= 5 || isValidPollOption(data.options[5]))
+        && (data.options.size() <= 6 || isValidPollOption(data.options[6]))
+        && (data.options.size() <= 7 || isValidPollOption(data.options[7]))
+        && data.votes is map && data.votes.size() >= 0 && data.votes.size() <= 20
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['senderUid', 'senderNickname', 'isHost', 'text', 'createdAt'])
+        && data.keys().hasOnly(['senderUid', 'senderNickname', 'isHost', 'text', 'createdAt'])
+        && isValidId(data.senderUid)
+        && data.senderNickname is string && data.senderNickname.size() >= 2 && data.senderNickname.size() <= 20
+        && data.isHost is bool
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRandomBucket(bucket) {
+      return bucket is map
+        && bucket.keys().hasAll(['groupName', 'members'])
+        && bucket.keys().hasOnly(['groupName', 'members'])
+        && bucket.groupName is string && bucket.groupName.size() >= 1 && bucket.groupName.size() <= 60
+        && bucket.members is list && bucket.members.size() >= 0 && bucket.members.size() <= 100
+        && (bucket.members.size() == 0 || (bucket.members[0] is string && bucket.members[0].size() <= 40));
+    }
+
+    function isValidRandomGroupSet(data) {
+      return data.keys().hasAll([
+          'programName',
+          'mode',
+          'modeValue',
+          'totalStudents',
+          'createdBy',
+          'createdByUid',
+          'groups',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'programName',
+          'mode',
+          'modeValue',
+          'totalStudents',
+          'createdBy',
+          'createdByUid',
+          'groups',
+          'createdAt'
+        ])
+        && data.programName is string && data.programName.size() >= 1 && data.programName.size() <= 80
+        && (data.mode == 'by_count' || data.mode == 'by_size')
+        && data.modeValue is int && data.modeValue >= 1 && data.modeValue <= 100
+        && data.totalStudents is int && data.totalStudents >= 2 && data.totalStudents <= 500
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 60
+        && isValidId(data.createdByUid)
+        && data.groups is list && data.groups.size() >= 1 && data.groups.size() <= 60
+        && isValidRandomBucket(data.groups[0])
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminInvite(data) {
+      return data.keys().hasAll([
+          'email',
+          'displayName',
+          'addedByUid',
+          'addedByEmail',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'email',
+          'displayName',
+          'addedByUid',
+          'addedByEmail',
+          'createdAt'
+        ])
+        && isValidEmailString(data.email)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && isValidId(data.addedByUid)
+        && isValidEmailString(data.addedByEmail)
+        && data.createdAt is timestamp;
+    }
+
+    // -----------------------------------------------------------------------
+    // /users/{uid}
+    // -----------------------------------------------------------------------
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isVerifiedUser() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(uid)
+        && isVerifiedUser()
+        && request.auth.uid == uid
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(uid)
+        && isVerifiedUser()
+        && request.auth.uid == uid
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(uid) && isAdmin();
+
+      match /private/{docId} {
+        allow get: if isValidId(uid)
+          && docId == 'info'
+          && isVerifiedUser()
+          && (request.auth.uid == uid || isAdmin());
+        allow list: if false;
+
+        allow create: if isValidId(uid)
+          && docId == 'info'
+          && isVerifiedUser()
+          && request.auth.uid == uid
+          && isValidUserPrivate(incoming())
+          && incoming().email == request.auth.token.email.lower()
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(uid)
+          && docId == 'info'
+          && isVerifiedUser()
+          && request.auth.uid == uid
+          && isValidUserPrivate(incoming())
+          && incoming().email == request.auth.token.email.lower()
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
+
+        allow delete: if isValidId(uid) && docId == 'info' && isAdmin();
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // /groups/{groupId}
+    // -----------------------------------------------------------------------
+    match /groups/{groupId} {
+      allow get: if isValidId(groupId) && (resource == null || existing().visibility == 'public' || isAdmin());
+      allow list: if resource.data.visibility == 'public'
+        || (isVerifiedUser() && request.auth.uid in resource.data.memberUids)
+        || isAdmin();
+
+      allow create: if isValidId(groupId)
+        && isValidGroup(incoming())
+        && isValidGroupCreate(groupId, incoming());
+
+      allow update: if isValidId(groupId)
+        && isValidGroup(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().hostUid == existing().hostUid
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status',
+            'currentMembers',
+            'roleMap',
+            'memberUids',
+            'confirmedTime',
+            'confirmedPlace',
+            'hasConfirmedLocation',
+            'confirmedLat',
+            'confirmedLng'
+          ]))
+          || (isVerifiedUser()
+            && existing().hostUid == request.auth.uid
+            && (incoming().status == 'closed' || existing().currentMembers < existing().maxMembers)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'hostNickname',
+              'confirmedTime',
+              'confirmedPlace',
+              'hasConfirmedLocation',
+              'confirmedLat',
+              'confirmedLng'
+            ]))
+          || isValidMemberJoinUpdate(groupId)
+          || isValidMemberLeaveUpdate(groupId)
+        );
+
+      allow delete: if isValidId(groupId)
+        && (isAdmin() || (isVerifiedUser() && existing().hostUid == request.auth.uid));
+
+      // /groups/{groupId}/members/{memberUid} (member- and admin-only, contains anchor coordinates)
+      match /members/{memberUid} {
+        allow get: if isValidId(groupId)
+          && isValidId(memberUid)
+          && isVerifiedUser()
+          && (memberUid == request.auth.uid || isGroupMember(groupId) || isAdmin());
+        allow list: if isValidId(groupId)
+          && isVerifiedUser()
+          && (isGroupMember(groupId) || isAdmin());
+
+        allow create: if isValidId(groupId)
+          && isValidId(memberUid)
+          && isVerifiedUser()
+          && memberUid == request.auth.uid
+          && isValidMember(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().joinedAt == request.time
+          && (
+            (
+              exists(/databases/$(database)/documents/groups/$(groupId))
+              && get(/databases/$(database)/documents/groups/$(groupId)).data.status == 'open'
+              && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.currentMembers
+                == get(/databases/$(database)/documents/groups/$(groupId)).data.currentMembers + 1
+              && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.lastActorUid == memberUid
+              && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.lastActorRoleId == incoming().roleId
+              && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.roleMap[incoming().roleId].roleName == incoming().roleName
+              && incoming().isHost == false
+            )
+            || (
+              !exists(/databases/$(database)/documents/groups/$(groupId))
+              && existsAfter(/databases/$(database)/documents/groups/$(groupId))
+              && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.currentMembers == 1
+              && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.hostUid == memberUid
+              && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.lastActorUid == memberUid
+              && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.lastActorRoleId == incoming().roleId
+              && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.roleMap[incoming().roleId].roleName == incoming().roleName
+              && incoming().isHost == true
+            )
+          );
+
+        allow update: if isValidId(groupId)
+          && isValidId(memberUid)
+          && isVerifiedUser()
+          && memberUid == request.auth.uid
+          && isValidMember(incoming())
+          && incoming().uid == existing().uid
+          && incoming().roleId == existing().roleId
+          && incoming().roleName == existing().roleName
+          && incoming().isHost == existing().isHost
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'nickname',
+            'region',
+            'locationLabel',
+            'lat',
+            'lng'
+          ]);
+
+        allow delete: if isValidId(groupId)
+          && isValidId(memberUid)
+          && (
+            isAdmin()
+            || (isGroupHost(groupId)
+              && !existsAfter(/databases/$(database)/documents/groups/$(groupId)))
+            || (isVerifiedUser()
+              && memberUid == request.auth.uid
+              && existsAfter(/databases/$(database)/documents/groups/$(groupId))
+              && !(request.auth.uid in getAfter(/databases/$(database)/documents/groups/$(groupId)).data.memberUids))
+          );
+      }
+
+      // /groups/{groupId}/polls/{pollId} (member-only)
+      match /polls/{pollId} {
+        allow get: if isValidId(groupId)
+          && isValidId(pollId)
+          && isVerifiedUser()
+          && (isGroupMember(groupId) || isAdmin());
+        allow list: if isValidId(groupId)
+          && isVerifiedUser()
+          && (isGroupMember(groupId) || isAdmin());
+
+        allow create: if isValidId(groupId)
+          && isValidId(pollId)
+          && isGroupHost(groupId)
+          && isValidPoll(incoming())
+          && incoming().isClosed == false
+          && incoming().votes.size() == 0
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && (
+            get(/databases/$(database)/documents/groups/$(groupId)).data.status == 'closed'
+            || get(/databases/$(database)/documents/groups/$(groupId)).data.currentMembers
+              >= get(/databases/$(database)/documents/groups/$(groupId)).data.maxMembers
+          );
+
+        allow update: if isValidId(groupId)
+          && isValidId(pollId)
+          && isValidPoll(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().createdByUid == existing().createdByUid
+          && (
+            (isGroupHost(groupId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['isClosed']))
+            || (isGroupMember(groupId)
+              && !existing().isClosed
+              && incoming().diff(existing()).affectedKeys().hasOnly(['votes'])
+              && incoming().votes.diff(existing().votes).affectedKeys().hasOnly([request.auth.uid])
+              && (
+                !(request.auth.uid in incoming().votes)
+                || (
+                  incoming().votes[request.auth.uid] is list
+                  && incoming().votes[request.auth.uid].size() >= 0
+                  && incoming().votes[request.auth.uid].size() <= existing().options.size()
+                  && (existing().multipleChoice || incoming().votes[request.auth.uid].size() <= 1)
+                  && (incoming().votes[request.auth.uid].size() == 0
+                    || (incoming().votes[request.auth.uid][0] is string
+                      && incoming().votes[request.auth.uid][0].size() >= 1
+                      && incoming().votes[request.auth.uid][0].size() <= 20))
+                )
+              ))
+          );
+
+        allow delete: if isValidId(groupId)
+          && isValidId(pollId)
+          && (isAdmin() || isGroupHost(groupId));
+      }
+
+      // /groups/{groupId}/messages/{messageId} (member-only)
+      match /messages/{messageId} {
+        allow get: if isValidId(groupId)
+          && isValidId(messageId)
+          && isVerifiedUser()
+          && (isGroupMember(groupId) || isAdmin());
+        allow list: if isValidId(groupId)
+          && isVerifiedUser()
+          && (isGroupMember(groupId) || isAdmin());
+
+        allow create: if isValidId(groupId)
+          && isValidId(messageId)
+          && isGroupMember(groupId)
+          && isValidMessage(incoming())
+          && incoming().senderUid == request.auth.uid
+          && incoming().isHost == isGroupHost(groupId)
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+
+        allow delete: if isValidId(groupId)
+          && isValidId(messageId)
+          && (isAdmin()
+            || isGroupHost(groupId)
+            || (isVerifiedUser() && existing().senderUid == request.auth.uid));
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // /random_group_sets/{setId} (admin-only)
+    // -----------------------------------------------------------------------
+    match /random_group_sets/{setId} {
+      allow get: if isValidId(setId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(setId)
+        && isValidRandomGroupSet(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(setId) && isAdmin();
+    }
+
+    // -----------------------------------------------------------------------
+    // /admin_invites/{inviteId} (admin-only Google email allowlist)
+    // -----------------------------------------------------------------------
+    match /admin_invites/{inviteId} {
+      allow get: if isValidHexId(inviteId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidHexId(inviteId)
+        && isValidAdminInvite(incoming())
+        && hashing.sha256(incoming().email.toUtf8()).toHexString().lower() == inviteId
+        && incoming().addedByUid == request.auth.uid
+        && incoming().addedByEmail == request.auth.token.email.lower()
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isValidHexId(inviteId)
+        && isAdmin()
+        && existing().email != 'egnoogy57@gmail.com';
+    }
+  }
+}
